@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MY POS SOF - Advanced Sale & Report System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-auth-compat.js"></script>
+
+    <script>
+        // Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyBaWtBbFZS7NcZRsPZ4092kHeSfq2Jcm2o",
+            authDomain: "datatechsolutionag.firebaseapp.com",
+            projectId: "datatechsolutionag",
+            storageBucket: "datatechsolutionag.firebasestorage.app",
+            messagingSenderId: "53908668722",
+            appId: "1:53908668722:web:fa287e03055dae1bfa172b",
+            measurementId: "G-2JJBBZ99VQ"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db_fs = firebase.firestore();
+        const auth = firebase.auth();
+
+        // Global DB helpers
+        window.db = {
+            getAll: async (store) => {
+                const snap = await db_fs.collection(store).get();
+                return snap.docs.map(d => ({...d.data(), id: d.id}));
+            },
+            put: async (store, value) => {
+                const id = value.id || value.saleId || value.dueId;
+                await db_fs.collection(store).doc(id).set(value, { merge: true });
+                return id;
+            },
+            delete: async (store, key) => {
+                await db_fs.collection(store).doc(key).delete();
+                return true;
+            }
+        };
+    </script>
+
+    <style>
+        :root {
+            --primary: #2563eb; --danger: #ef4444; --warning: #f59e0b;
+            --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --border: #334155;
+        }
+        body { font-family: 'Noto Sans Bengali', sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+        #app-container { display: none; min-height: 100vh; flex-direction: row; }
+        #sidebar { width: 250px; background: var(--card); border-right: 1px solid var(--border); height: 100vh; position: sticky; top: 0; }
+        #sidebar nav ul { list-style: none; padding: 0; }
+        #sidebar nav ul li a { display: block; padding: 15px 20px; color: white; text-decoration: none; border-bottom: 1px solid var(--border); cursor: pointer; }
+        #sidebar nav ul li a.active { background: var(--primary); }
+        #main-content { flex-grow: 1; padding: 25px; overflow-y: auto; }
+        .app-section { display: none; }
+        .app-section.active { display: block; }
+        .card { background: var(--card); padding: 20px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 10px; border: 1px solid var(--border); text-align: left; }
+        th { background: #2c3e50; }
+        .btn { padding: 8px 15px; border-radius: 6px; border: none; cursor: pointer; color: white; font-weight: bold; }
+        .btn-primary { background: var(--primary); }
+        .btn-danger { background: var(--danger); }
+        .btn-warning { background: var(--warning); }
+        input, select { padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: #2b3a4f; color: white; width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+        .search-results { position: absolute; background: var(--card); border: 1px solid var(--border); width: 100%; z-index: 100; max-height: 200px; overflow-y: auto; }
+        .search-results div { padding: 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+        .search-results div:hover { background: #2b3a4f; }
+    </style>
+</head>
+<body>
+
+    <div id="loader" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.9); z-index: 9999; display: none; justify-content: center; align-items: center; color: white;">
+        <i class="fas fa-spinner fa-spin fa-3x"></i>
+    </div>
+
+    <!-- Login Container -->
+    <div id="login-container" style="display: flex; justify-content: center; align-items: center; height: 100vh;">
+        <div class="card" style="width: 350px; text-align: center;">
+            <h2>MY POS LOGIN</h2>
+            <p style="font-size: 12px; color: #94a3b8;">Firebase ইমেইল দিয়ে লগইন করুন</p>
+            <input type="email" id="email" placeholder="ইমেইল (Email)">
+            <input type="password" id="password" placeholder="পাসওয়ার্ড (Password)">
+            <button class="btn btn-primary" id="login-btn" style="width: 100%;">লগইন</button>
+        </div>
+    </div>
+
+    <!-- App Container -->
+    <div id="app-container">
+        <div id="sidebar">
+            <div style="padding: 20px; text-align: center;"><h3>MY POS SOF</h3></div>
+            <nav>
+                <ul>
+                    <li><a data-section="dashboard" class="active"><i class="fas fa-chart-line"></i> ড্যাশবোর্ড</a></li>
+                    <li><a data-section="pos"><i class="fas fa-cash-register"></i> বিক্রয় (POS)</a></li>
+                    <li><a data-section="sales"><i class="fas fa-list"></i> বিক্রয় রিপোর্ট</a></li>
+                    <li><a data-section="reports"><i class="fas fa-file-invoice"></i> বিশেষ রিপোর্ট</a></li>
+                    <li><a data-section="inventory"><i class="fas fa-box"></i> ইনভেন্টরি</a></li>
+                </ul>
+            </nav>
+            <div style="padding: 20px; margin-top: auto;"><button class="btn btn-danger" id="logout-btn" style="width: 100%;">লগআউট</button></div>
+        </div>
+
+        <div id="main-content">
+            <h2 id="section-title">ড্যাশবোর্ড</h2>
+
+            <!-- Sections are the same as your previous code -->
+            <section id="dashboard-section" class="app-section active">
+                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px;">
+                    <div class="card" style="background: #2563eb;"><h4>আজকের বিক্রি</h4><h2 id="dash-sale">৳ 0</h2></div>
+                    <div class="card" style="background: #10b981;"><h4>স্টক আইটেম</h4><h2 id="dash-stock">0</h2></div>
+                    <div class="card" style="background: #f59e0b;"><h4>মোট বকেয়া</h4><h2 id="dash-due">৳ 0</h2></div>
+                    <div class="card" style="background: #6366f1;"><h4>Firebase ডেটা</h4><h2 id="dash-db-count">0</h2></div>
+                </div>
+            </section>
+
+            <section id="pos-section" class="app-section">
+                <!-- POS UI logic remains the same -->
+                <div style="display: grid; grid-template-columns: 1fr 350px; gap: 20px;">
+                    <div class="card">
+                        <div style="position: relative;">
+                            <input type="text" id="pos-search" placeholder="পণ্য খুঁজুন (নাম বা আইডি)...">
+                            <div id="pos-results" class="search-results" style="display: none;"></div>
+                        </div>
+                        <table id="cart-table">
+                            <thead><tr><th>পণ্য</th><th>দাম</th><th>পরিমাণ</th><th>মোট</th><th>একশন</th></tr></thead>
+                            <tbody id="cart-body"></tbody>
+                        </table>
+                    </div>
+                    <div class="card">
+                        <h3>পেমেন্ট ও কাস্টমার</h3>
+                        <input type="text" id="cust-name" placeholder="কাস্টমার নাম">
+                        <input type="text" id="cust-phone" placeholder="মোবাইল নম্বর">
+                        <hr>
+                        <div style="font-size: 18px; margin: 15px 0;">
+                            <div>মোট: <span id="bill-subtotal" style="float: right;">0</span></div>
+                            <div style="margin-top: 10px;">ডিসকাউন্ট: <input type="number" id="bill-discount" value="0" style="width: 80px; float: right; margin: 0;"></div>
+                            <div style="margin-top: 15px; font-weight: bold; color: #3b82f6;">নিট বিল: <span id="bill-total" style="float: right;">0</span></div>
+                        </div>
+                        <select id="pay-method">
+                            <option value="cash">নগদ (Cash)</option>
+                            <option value="due">বাকি (Due)</option>
+                        </select>
+                        <button class="btn btn-primary" id="complete-sale" style="width: 100%; padding: 15px; font-size: 18px;">বিক্রয় সম্পন্ন</button>
+                        <button class="btn btn-warning" id="cancel-edit" style="width: 100%; margin-top: 10px; display: none;">এডিট বাতিল</button>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Other sections (Sales, Reports, Inventory) are inside here... -->
+             <section id="sales-section" class="app-section">
+                <div class="card">
+                    <table id="sales-table">
+                        <thead><tr><th>ইনভয়েস</th><th>তারিখ</th><th>কাস্টমার</th><th>মোট বিল</th><th>পেমেন্ট</th><th>একশন</th></tr></thead>
+                        <tbody id="sales-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="reports-section" class="app-section">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <div class="card">
+                        <h3>প্রোডাক্ট ইন-আউট রিপোর্ট</h3>
+                        <table id="prod-report-table">
+                            <thead><tr><th>পণ্য</th><th>বিক্রি হয়েছে</th><th>বর্তমানে স্টকে</th></tr></thead>
+                            <tbody id="prod-report-body"></tbody>
+                        </table>
+                    </div>
+                    <div class="card">
+                        <h3>কাস্টমার বকেয়া রিপোর্ট</h3>
+                        <table id="cust-due-table">
+                            <thead><tr><th>কাস্টমার</th><th>মোট বকেয়া</th></tr></thead>
+                            <tbody id="cust-due-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="inventory-section" class="app-section">
+                <div class="card">
+                    <table id="inventory-table">
+                        <thead><tr><th>আইডি</th><th>নাম</th><th>বিক্রয় মূল্য</th><th>স্টক</th></tr></thead>
+                        <tbody id="inventory-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+        </div>
+    </div>
+
+    <script>
+        let products = [], sales = [], customers = [], dues = [], ledger = [];
+        let cart = [], editingSaleId = null;
+
+        // --- AUTH LOGIC START ---
+        
+        // Listen for Auth State
+        auth.onAuthStateChanged(user => {
+            if (user) {
+                // User is signed in
+                document.getElementById('login-container').style.display = 'none';
+                document.getElementById('app-container').style.display = 'flex';
+                loadData();
+            } else {
+                // User is signed out
+                document.getElementById('login-container').style.display = 'flex';
+                document.getElementById('app-container').style.display = 'none';
+            }
+        });
+
+        // Login Function
+        document.getElementById('login-btn').onclick = async () => {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            if(!email || !password) return alert("ইমেইল এবং পাসওয়ার্ড দিন");
+
+            showLoader(true);
+            try {
+                await auth.signInWithEmailAndPassword(email, password);
+            } catch (error) {
+                alert("লগইন ব্যর্থ: " + error.message);
+            }
+            showLoader(false);
+        };
+
+        // Logout Function
+        document.getElementById('logout-btn').onclick = async () => {
+            if(confirm("আপনি কি লগআউট করতে চান?")) {
+                await auth.signOut();
+            }
+        };
+
+        // --- AUTH LOGIC END ---
+
+        async function loadData() {
+            showLoader(true);
+            try {
+                products = await db.getAll('products');
+                sales = await db.getAll('sales');
+                customers = await db.getAll('customers');
+                dues = await db.getAll('dues');
+                ledger = await db.getAll('ledgerEntries');
+                
+                updateDashboard();
+                renderInventory();
+                renderSalesReport();
+                renderSpecialReports();
+            } catch (e) {
+                console.error("Data Load Error:", e);
+            }
+            showLoader(false);
+        }
+
+        function showLoader(show) { document.getElementById('loader').style.display = show ? 'flex' : 'none'; }
+
+        // Navigation
+        document.querySelectorAll('#sidebar nav ul li a').forEach(link => {
+            link.onclick = (e) => {
+                const section = e.currentTarget.dataset.section;
+                document.querySelectorAll('.app-section').forEach(s => s.classList.remove('active'));
+                document.getElementById(section + '-section').classList.add('active');
+                document.querySelectorAll('#sidebar nav ul li a').forEach(l => l.classList.remove('active'));
+                e.currentTarget.classList.add('active');
+                document.getElementById('section-title').textContent = e.currentTarget.textContent.trim();
+                if(section === 'sales') renderSalesReport();
+                if(section === 'reports') renderSpecialReports();
+            };
+        });
+
+        // Rest of the functions (updateDashboard, renderInventory, renderCart, etc.) 
+        // will be the same as your provided code...
+        // [আমি কোড ছোট করার জন্য আপনার বাকি POS লজিক ফাংশনগুলো এখানে লিখছি না, 
+        // কিন্তু আগের কোড থেকে সেগুলো এখানে থাকবে]
+
+        function updateDashboard() {
+            const today = new Date().toISOString().split('T')[0];
+            const todaySale = sales.filter(s => s.timestamp && s.timestamp.startsWith(today)).reduce((sum, s) => sum + s.finalAmount, 0);
+            const totalDue = dues.reduce((sum, d) => sum + (d.remainingAmount || 0), 0);
+            
+            document.getElementById('dash-sale').textContent = `৳ ${todaySale.toLocaleString()}`;
+            document.getElementById('dash-stock').textContent = products.length;
+            document.getElementById('dash-due').textContent = `৳ ${totalDue.toLocaleString()}`;
+            document.getElementById('dash-db-count').textContent = (sales.length + products.length + customers.length);
+        }
+
+        function renderInventory() {
+            const body = document.getElementById('inventory-body');
+            body.innerHTML = '';
+            products.forEach(p => {
+                body.innerHTML += `<tr><td>${p.id}</td><td>${p.name}</td><td>${p.price}</td><td>${p.stock}</td></tr>`;
+            });
+        }
+
+        document.getElementById('pos-search').oninput = (e) => {
+            const val = e.target.value.toLowerCase();
+            const res = document.getElementById('pos-results');
+            res.innerHTML = '';
+            if(!val) { res.style.display = 'none'; return; }
+            const matches = products.filter(p => p.name.toLowerCase().includes(val) || p.id.toLowerCase().includes(val));
+            if(matches.length) {
+                res.style.display = 'block';
+                matches.forEach(p => {
+                    const d = document.createElement('div');
+                    d.textContent = `${p.name} - ৳${p.price} (স্টক: ${p.stock})`;
+                    d.onclick = () => {
+                        const exists = cart.find(item => item.id === p.id);
+                        if(exists) exists.qty++; else cart.push({...p, qty: 1});
+                        renderCart(); res.style.display = 'none'; e.target.value = '';
+                    };
+                    res.appendChild(d);
+                });
+            }
+        };
+
+        function renderCart() {
+            const body = document.getElementById('cart-body');
+            body.innerHTML = '';
+            let subtotal = 0;
+            cart.forEach((item, idx) => {
+                subtotal += item.price * item.qty;
+                body.innerHTML += `<tr><td>${item.name}</td><td>${item.price}</td><td><input type="number" value="${item.qty}" style="width:60px; margin:0;" onchange="updateCartQty(${idx}, this.value)"></td><td>${item.price * item.qty}</td><td><button class="btn btn-danger" onclick="cart.splice(${idx},1); renderCart();">✖</button></td></tr>`;
+            });
+            document.getElementById('bill-subtotal').textContent = subtotal;
+            updateBillTotal();
+        }
+
+        function updateCartQty(idx, val) { cart[idx].qty = parseInt(val) || 0; renderCart(); }
+
+        function updateBillTotal() {
+            const sub = parseFloat(document.getElementById('bill-subtotal').textContent);
+            const disc = parseFloat(document.getElementById('bill-discount').value) || 0;
+            document.getElementById('bill-total').textContent = sub - disc;
+        }
+        document.getElementById('bill-discount').oninput = updateBillTotal;
+
+        async function deleteSale(saleId) {
+            if(!confirm('আপনি কি নিশ্চিত?')) return;
+            showLoader(true);
+            const sale = sales.find(s => s.saleId === saleId);
+            for(let item of sale.items) {
+                const p = products.find(prod => prod.id === item.id);
+                if(p) { p.stock = (parseInt(p.stock) + parseInt(item.qty)); await db.put('products', p); }
+            }
+            if(sale.paymentMethod === 'due') {
+                const d = dues.find(due => due.saleId === saleId);
+                const c = customers.find(cust => cust.phone === sale.customerPhone);
+                if(d && c) { c.currentDue -= d.remainingAmount; await db.put('customers', c); await db.delete('dues', d.id); }
+            }
+            await db.delete('sales', saleId);
+            await loadData();
+        }
+
+        function loadSaleForEdit(saleId) {
+            const s = sales.find(x => x.saleId === saleId);
+            editingSaleId = saleId;
+            cart = JSON.parse(JSON.stringify(s.items));
+            document.getElementById('cust-name').value = s.customerName;
+            document.getElementById('cust-phone').value = s.customerPhone;
+            document.getElementById('bill-discount').value = s.discountAmount;
+            document.getElementById('pay-method').value = s.paymentMethod;
+            document.getElementById('complete-sale').textContent = 'আপডেট করুন';
+            document.getElementById('cancel-edit').style.display = 'block';
+            document.querySelector('[data-section="pos"]').click();
+            renderCart();
+        }
+
+        document.getElementById('cancel-edit').onclick = () => {
+            editingSaleId = null; cart = [];
+            document.getElementById('complete-sale').textContent = 'বিক্রয় সম্পন্ন';
+            document.getElementById('cancel-edit').style.display = 'none';
+            document.getElementById('cust-name').value = '';
+            document.getElementById('cust-phone').value = '';
+            renderCart();
+        };
+
+        document.getElementById('complete-sale').onclick = async () => {
+            if(!cart.length) return alert('কার্ট খালি!');
+            showLoader(true);
+            if(editingSaleId) {
+                // Restore old stock before updating
+                const oldSale = sales.find(s => s.saleId === editingSaleId);
+                for(let item of oldSale.items) {
+                    const p = products.find(prod => prod.id === item.id);
+                    if(p) { p.stock = (parseInt(p.stock) + parseInt(item.qty)); await db.put('products', p); }
+                }
+            }
+
+            const subtotal = parseFloat(document.getElementById('bill-subtotal').textContent);
+            const discount = parseFloat(document.getElementById('bill-discount').value) || 0;
+            const final = subtotal - discount;
+            const method = document.getElementById('pay-method').value;
+            const saleId = editingSaleId || 'INV-' + Date.now();
+
+            for(let item of cart) {
+                const p = products.find(prod => prod.id === item.id);
+                p.stock -= item.qty;
+                await db.put('products', p);
+            }
+
+            const saleObj = {
+                saleId, timestamp: new Date().toISOString(),
+                customerName: document.getElementById('cust-name').value || 'Unknown',
+                customerPhone: document.getElementById('cust-phone').value || '',
+                items: cart, subtotal, discountAmount: discount, finalAmount: final, paymentMethod: method
+            };
+
+            if(method === 'due') {
+                let c = customers.find(cust => cust.phone === saleObj.customerPhone);
+                if(!c) { c = { id: 'C-'+Date.now(), name: saleObj.customerName, phone: saleObj.customerPhone, currentDue: 0 }; }
+                c.currentDue += final;
+                const dObj = { id: 'D-'+Date.now(), saleId, customerId: c.id, remainingAmount: final, timestamp: saleObj.timestamp };
+                await db.put('customers', c);
+                await db.put('dues', dObj);
+            }
+
+            await db.put('sales', saleObj);
+            alert('সফল হয়েছে!');
+            document.getElementById('cancel-edit').click();
+            await loadData();
+        };
+
+        function renderSalesReport() {
+            const body = document.getElementById('sales-body');
+            body.innerHTML = '';
+            sales.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(s => {
+                body.innerHTML += `<tr>
+                    <td>${s.saleId}</td>
+                    <td>${s.timestamp ? s.timestamp.split('T')[0] : 'N/A'}</td>
+                    <td>${s.customerName}</td>
+                    <td>৳${s.finalAmount}</td>
+                    <td>${s.paymentMethod.toUpperCase()}</td>
+                    <td>
+                        <button class="btn btn-warning" onclick="loadSaleForEdit('${s.saleId}')"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-danger" onclick="deleteSale('${s.saleId}')"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            });
+        }
+
+        function renderSpecialReports() {
+            const prodBody = document.getElementById('prod-report-body');
+            const custBody = document.getElementById('cust-due-body');
+            prodBody.innerHTML = ''; custBody.innerHTML = '';
+            products.forEach(p => {
+                const sold = sales.reduce((sum, s) => {
+                    const item = s.items.find(i => i.id === p.id);
+                    return sum + (item ? item.qty : 0);
+                }, 0);
+                prodBody.innerHTML += `<tr><td>${p.name}</td><td>${sold}</td><td>${p.stock}</td></tr>`;
+            });
+            customers.filter(c => c.currentDue > 0).forEach(c => {
+                custBody.innerHTML += `<tr><td>${c.name} (${c.phone})</td><td>৳${c.currentDue}</td></tr>`;
+            });
+        }
+
+    </script>
+</body>
+</html>
